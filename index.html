@@ -1,0 +1,1261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ETC Engineering Calculator</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  html { scroll-behavior: smooth; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 8px; }
+  .fade-in { animation: fadeIn .25s ease; }
+  @keyframes fadeIn { from { opacity:0; transform: translateY(4px);} to {opacity:1; transform: translateY(0);} }
+  .num-input::-webkit-outer-spin-button, .num-input::-webkit-inner-spin-button { -webkit-appearance: none; margin:0; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="typescript,react">
+const { useState, useEffect, useMemo, useCallback } = React;
+
+/* ---------------------------------------------------------
+   ICONS (lightweight inline SVG, no external icon deps)
+--------------------------------------------------------- */
+const Icon = ({ path, className = "w-5 h-5", strokeWidth = 1.8 }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth}
+       strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <path d={path} />
+  </svg>
+);
+const ICONS = {
+  search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm10 2-4.35-4.35",
+  sun: "M12 4V2M12 22v-2M4 12H2M22 12h-2M5 5 3.5 3.5M20.5 20.5 19 19M5 19l-1.5 1.5M20.5 3.5 19 5M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z",
+  moon: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z",
+  star: "m12 2 3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2Z",
+  starFill: "m12 2 3.09 6.26L22 9.27l-5 4.87L18.18 21 12 17.77 5.82 21 7 14.14l-5-4.87 6.91-1.01L12 2Z",
+  clock: "M12 8v4l3 3M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
+  chip: "M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M7 7h10v10H7z",
+  bolt: "M13 2 3 14h7l-1 8 11-14h-7l1-6Z",
+  radio: "M4.93 19.07A10 10 0 1 1 19.07 4.93M7.76 16.24a6 6 0 1 1 8.48-8.48M12 12h.01M12 12v.01",
+  wave: "M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0",
+  antenna: "M12 22V10M12 10 6 4M12 10l6-6M4 4l2 2M20 4l-2 2M2 8l3 1M22 8l-3 1",
+  gauge: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4.93 19.07A10 10 0 1 1 19.07 4.93M12 12l4-4",
+  power: "M12 2v10M18.36 6.64a9 9 0 1 1-12.73 0",
+  digital: "M4 12h4l2-6 4 12 2-6h4",
+  ruler: "m3 17 14-14 4 4L7 21l-4-4Zm4-8 2 2m2-6 2 2m2 6 2 2",
+  arrowRight: "M5 12h14M13 6l6 6-6 6",
+  copy: "M9 9h10v10H9zM5 15V5h10",
+  refresh: "M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6",
+  menu: "M3 6h18M3 12h18M3 18h18",
+  x: "M18 6 6 18M6 6l12 12",
+  check: "M20 6 9 17l-5-5",
+  home: "m3 11 9-8 9 8M5 10v10h14V10",
+};
+
+/* ---------------------------------------------------------
+   CATEGORIES
+--------------------------------------------------------- */
+const CATEGORIES = [
+  { id: "circuit", name: "Circuit Analysis", icon: "bolt" },
+  { id: "electronics", name: "Electronics", icon: "chip" },
+  { id: "analog-comm", name: "Analog Communication", icon: "radio" },
+  { id: "digital-comm", name: "Digital Communication", icon: "digital" },
+  { id: "signals", name: "Signals & Systems", icon: "wave" },
+  { id: "rf-antenna", name: "RF & Antenna", icon: "antenna" },
+  { id: "digital-electronics", name: "Digital Electronics", icon: "chip" },
+  { id: "measurements", name: "Measurements", icon: "gauge" },
+  { id: "power", name: "Power & Energy", icon: "power" },
+  { id: "embedded", name: "Embedded Systems", icon: "chip" },
+  { id: "units", name: "Unit Conversion", icon: "ruler" },
+];
+const catName = (id) => CATEGORIES.find(c => c.id === id)?.name || id;
+const catIcon = (id) => CATEGORIES.find(c => c.id === id)?.icon || "chip";
+
+/* ---------------------------------------------------------
+   HELPERS
+--------------------------------------------------------- */
+const isNum = (v) => v !== "" && v !== null && v !== undefined && !isNaN(Number(v));
+const finite = (n) => typeof n === "number" && isFinite(n);
+const fmt = (n, d = 4) => {
+  if (!finite(n)) return "—";
+  if (Math.abs(n) !== 0 && (Math.abs(n) < 1e-4 || Math.abs(n) >= 1e6)) return n.toExponential(3);
+  const r = Math.round(n * 10 ** d) / 10 ** d;
+  return r.toString();
+};
+const num = (v) => (isNum(v) ? Number(v) : NaN);
+
+/* Auto-scale a value+unit for display, e.g. resistance in kΩ/MΩ */
+function autoScale(value, baseUnit) {
+  if (!finite(value)) return { v: "—", u: baseUnit };
+  const table = {
+    "Ω": [[1e6, "MΩ"], [1e3, "kΩ"], [1, "Ω"], [1e-3, "mΩ"]],
+    "F": [[1, "F"], [1e-3, "mF"], [1e-6, "µF"], [1e-9, "nF"], [1e-12, "pF"]],
+    "H": [[1, "H"], [1e-3, "mH"], [1e-6, "µH"]],
+    "s": [[1, "s"], [1e-3, "ms"], [1e-6, "µs"], [1e-9, "ns"]],
+    "Hz": [[1e9, "GHz"], [1e6, "MHz"], [1e3, "kHz"], [1, "Hz"]],
+    "W": [[1e3, "kW"], [1, "W"], [1e-3, "mW"], [1e-6, "µW"]],
+    "m": [[1e3, "km"], [1, "m"], [1e-2, "cm"], [1e-3, "mm"]],
+  };
+  const scales = table[baseUnit];
+  if (!scales) return { v: fmt(value), u: baseUnit };
+  for (const [factor, unit] of scales) {
+    if (Math.abs(value) >= factor) return { v: fmt(value / factor), u: unit };
+  }
+  const last = scales[scales.length - 1];
+  return { v: fmt(value / last[0]), u: last[1] };
+}
+
+/* ---------------------------------------------------------
+   CALCULATOR DEFINITIONS
+   Each: id, name, category, tags, description, formula (LaTeX-ish text),
+   fields: [{key,label,unit,placeholder}], solveOptions (optional select of target),
+   compute(values) -> { result: [{label,value,unit}], steps: [string], error?: string, note?: string }
+--------------------------------------------------------- */
+const CALCULATORS = [
+{
+  id: "ohms-law", name: "Ohm's Law", category: "circuit", icon: "bolt",
+  tags: ["voltage","current","resistance","V=IR"],
+  description: "Relates voltage, current, and resistance in a resistive circuit.",
+  formula: "V = I × R",
+  example: "A 12V supply drives a 220Ω resistor. Current I = V/R = 12/220 ≈ 54.5 mA.",
+  fields: [
+    { key: "solveFor", label: "Solve for", type: "select", options: [
+      {value:"V", label:"Voltage (V)"}, {value:"I", label:"Current (I)"}, {value:"R", label:"Resistance (R)"}
+    ], default: "V" },
+    { key: "V", label: "Voltage", unit: "V", showIf: (v) => v.solveFor !== "V" },
+    { key: "I", label: "Current", unit: "A", showIf: (v) => v.solveFor !== "I" },
+    { key: "R", label: "Resistance", unit: "Ω", showIf: (v) => v.solveFor !== "R" },
+  ],
+  compute: (v) => {
+    const target = v.solveFor || "V";
+    const I = num(v.I), R = num(v.R), V = num(v.V);
+    let out, steps, label, unit;
+    if (target === "V") {
+      if (!isNum(v.I) || !isNum(v.R)) return { error: "Enter current and resistance." };
+      out = I * R; label = "Voltage"; unit = "V";
+      steps = [`V = I × R`, `V = ${I} A × ${R} Ω`, `V = ${fmt(out)} V`];
+    } else if (target === "I") {
+      if (!isNum(v.V) || !isNum(v.R)) return { error: "Enter voltage and resistance." };
+      if (R === 0) return { error: "Resistance cannot be 0 (division by zero)." };
+      out = V / R; label = "Current"; unit = "A";
+      steps = [`I = V / R`, `I = ${V} V / ${R} Ω`, `I = ${fmt(out)} A`];
+    } else {
+      if (!isNum(v.V) || !isNum(v.I)) return { error: "Enter voltage and current." };
+      if (I === 0) return { error: "Current cannot be 0 (division by zero)." };
+      out = V / I; label = "Resistance"; unit = "Ω";
+      steps = [`R = V / I`, `R = ${V} V / ${I} A`, `R = ${fmt(out)} Ω`];
+    }
+    if (!finite(out)) return { error: "Result is undefined for these inputs." };
+    return { result: [{ label, value: fmt(out), unit }], steps };
+  }
+},
+{
+  id: "voltage-divider", name: "Voltage Divider", category: "circuit", icon: "bolt",
+  tags: ["divider","resistor","Vout"],
+  description: "Computes output voltage of a two-resistor voltage divider.",
+  formula: "Vout = Vin × R2 / (R1 + R2)",
+  example: "Vin=5V, R1=1kΩ, R2=2kΩ → Vout = 5×2000/3000 ≈ 3.33V.",
+  fields: [
+    { key: "Vin", label: "Input Voltage", unit: "V" },
+    { key: "R1", label: "R1 (top)", unit: "Ω" },
+    { key: "R2", label: "R2 (bottom, across output)", unit: "Ω" },
+  ],
+  compute: (v) => {
+    const Vin = num(v.Vin), R1 = num(v.R1), R2 = num(v.R2);
+    if (![Vin,R1,R2].every(isFinite) || !isNum(v.Vin) || !isNum(v.R1) || !isNum(v.R2)) return { error: "Enter Vin, R1 and R2." };
+    if (R1 + R2 === 0) return { error: "R1 + R2 cannot be 0." };
+    if (R1 < 0 || R2 < 0) return { error: "Resistance values must be non-negative." };
+    const Vout = Vin * R2 / (R1 + R2);
+    return {
+      result: [{ label: "Output Voltage", value: fmt(Vout), unit: "V" }],
+      steps: [
+        `Vout = Vin × R2 / (R1 + R2)`,
+        `Vout = ${Vin} × ${R2} / (${R1} + ${R2})`,
+        `Vout = ${fmt(Vout)} V`
+      ]
+    };
+  }
+},
+{
+  id: "series-parallel-resistance", name: "Series / Parallel Resistance", category: "circuit", icon: "bolt",
+  tags: ["resistor","series","parallel"],
+  description: "Computes total resistance for resistors in series and in parallel.",
+  formula: "Series: Rt = R1+R2+...   Parallel: 1/Rt = 1/R1+1/R2+...",
+  example: "3 resistors of 100Ω, 220Ω, 330Ω → Series = 650Ω. Parallel ≈ 56.1Ω.",
+  fields: [
+    { key: "resistors", label: "Resistor values (comma-separated)", unit: "Ω", type: "text", placeholder: "e.g. 100, 220, 330" },
+  ],
+  compute: (v) => {
+    if (!v.resistors || !v.resistors.trim()) return { error: "Enter at least two resistor values, comma-separated." };
+    const parts = v.resistors.split(",").map(s => s.trim()).filter(Boolean);
+    const vals = parts.map(Number);
+    if (vals.length < 1 || vals.some(x => isNaN(x) || x < 0)) return { error: "All resistor values must be valid non-negative numbers." };
+    const series = vals.reduce((a,b) => a+b, 0);
+    const hasZero = vals.some(x => x === 0);
+    let parallel;
+    if (hasZero) parallel = 0;
+    else parallel = 1 / vals.reduce((a,b) => a + 1/b, 0);
+    return {
+      result: [
+        { label: "Series Total", value: fmt(series), unit: "Ω" },
+        { label: "Parallel Total", value: fmt(parallel), unit: "Ω" },
+      ],
+      steps: [
+        `Series: Rt = ${vals.join(" + ")} = ${fmt(series)} Ω`,
+        `Parallel: 1/Rt = ${vals.map(x=>`1/${x}`).join(" + ")}`,
+        `Rt = ${fmt(parallel)} Ω`
+      ]
+    };
+  }
+},
+{
+  id: "rc-time-constant", name: "RC Time Constant", category: "circuit", icon: "bolt",
+  tags: ["capacitor","resistor","tau","charging"],
+  description: "Time constant for an RC charging/discharging circuit.",
+  formula: "τ = R × C   (charge to 99% ≈ 5τ)",
+  example: "R=10kΩ, C=100µF → τ = 1s; fully settles (~99%) in ~5s.",
+  fields: [
+    { key: "R", label: "Resistance", unit: "Ω" },
+    { key: "C", label: "Capacitance", unit: "F" },
+  ],
+  compute: (v) => {
+    const R = num(v.R), C = num(v.C);
+    if (!isNum(v.R) || !isNum(v.C)) return { error: "Enter resistance and capacitance." };
+    if (R < 0 || C < 0) return { error: "Values must be non-negative." };
+    const tau = R * C;
+    const settle = tau * 5;
+    const t1 = autoScale(tau, "s"), t5 = autoScale(settle, "s");
+    return {
+      result: [
+        { label: "Time Constant (τ)", value: t1.v, unit: t1.u },
+        { label: "Settling Time (≈5τ)", value: t5.v, unit: t5.u },
+      ],
+      steps: [`τ = R × C`, `τ = ${R} Ω × ${C} F`, `τ = ${fmt(tau)} s`, `Settling (~99%) ≈ 5τ = ${fmt(settle)} s`],
+      note: "5τ is an engineering approximation (~99.3% charged), not exact."
+    };
+  }
+},
+{
+  id: "rl-time-constant", name: "RL Time Constant", category: "circuit", icon: "bolt",
+  tags: ["inductor","resistor","tau"],
+  description: "Time constant for an RL circuit.",
+  formula: "τ = L / R",
+  example: "L=10mH, R=100Ω → τ = 0.0001s = 100µs.",
+  fields: [
+    { key: "L", label: "Inductance", unit: "H" },
+    { key: "R", label: "Resistance", unit: "Ω" },
+  ],
+  compute: (v) => {
+    const L = num(v.L), R = num(v.R);
+    if (!isNum(v.L) || !isNum(v.R)) return { error: "Enter inductance and resistance." };
+    if (R === 0) return { error: "Resistance cannot be 0 (division by zero)." };
+    if (L < 0 || R < 0) return { error: "Values must be non-negative." };
+    const tau = L / R;
+    const t1 = autoScale(tau, "s");
+    return {
+      result: [{ label: "Time Constant (τ)", value: t1.v, unit: t1.u }],
+      steps: [`τ = L / R`, `τ = ${L} H / ${R} Ω`, `τ = ${fmt(tau)} s`]
+    };
+  }
+},
+{
+  id: "led-resistor", name: "LED Series Resistor", category: "electronics", icon: "chip",
+  tags: ["LED","resistor","forward voltage"],
+  description: "Calculates the current-limiting resistor needed for an LED.",
+  formula: "R = (Vsupply − Vf) / If",
+  example: "Vsupply=5V, Vf=2V, If=20mA → R=(5−2)/0.02=150Ω.",
+  fields: [
+    { key: "Vs", label: "Supply Voltage", unit: "V" },
+    { key: "Vf", label: "LED Forward Voltage", unit: "V" },
+    { key: "If", label: "Desired Forward Current", unit: "A" },
+  ],
+  compute: (v) => {
+    const Vs = num(v.Vs), Vf = num(v.Vf), If = num(v.If);
+    if (!isNum(v.Vs) || !isNum(v.Vf) || !isNum(v.If)) return { error: "Enter supply voltage, forward voltage and current." };
+    if (If <= 0) return { error: "Forward current must be greater than 0." };
+    if (Vs <= Vf) return { error: "Supply voltage must exceed the LED forward voltage." };
+    const R = (Vs - Vf) / If;
+    const power = (Vs - Vf) * If;
+    return {
+      result: [
+        { label: "Series Resistor", value: fmt(R), unit: "Ω" },
+        { label: "Resistor Power Dissipation", value: fmt(power * 1000), unit: "mW" },
+      ],
+      steps: [`R = (Vs − Vf) / If`, `R = (${Vs} − ${Vf}) / ${If}`, `R = ${fmt(R)} Ω`],
+      note: "Use the next standard resistor value above the calculated result."
+    };
+  }
+},
+{
+  id: "decibel-dbm", name: "Decibel / dBm Calculator", category: "measurements", icon: "gauge",
+  tags: ["dB","dBm","power ratio","gain"],
+  description: "Converts between power ratio (dB) and absolute power (dBm) referenced to 1mW.",
+  formula: "dB = 10·log10(P2/P1)   |   dBm = 10·log10(P[mW]/1mW)",
+  example: "1 W = 1000 mW → dBm = 10·log10(1000) = 30 dBm.",
+  fields: [
+    { key: "mode", label: "Mode", type: "select", default: "mw2dbm", options: [
+      { value: "mw2dbm", label: "Power (mW) → dBm" },
+      { value: "dbm2mw", label: "dBm → Power (mW)" },
+      { value: "ratio2db", label: "Power Ratio (P2/P1) → dB" },
+    ]},
+    { key: "mw", label: "Power", unit: "mW", showIf: (v) => v.mode === "mw2dbm" },
+    { key: "dbm", label: "Power", unit: "dBm", showIf: (v) => v.mode === "dbm2mw" },
+    { key: "p1", label: "P1 (reference)", unit: "W", showIf: (v) => v.mode === "ratio2db" },
+    { key: "p2", label: "P2", unit: "W", showIf: (v) => v.mode === "ratio2db" },
+  ],
+  compute: (v) => {
+    const mode = v.mode || "mw2dbm";
+    if (mode === "mw2dbm") {
+      const mw = num(v.mw);
+      if (!isNum(v.mw)) return { error: "Enter power in mW." };
+      if (mw <= 0) return { error: "Power must be greater than 0." };
+      const dbm = 10 * Math.log10(mw);
+      return { result: [{ label: "Power", value: fmt(dbm), unit: "dBm" }], steps: [`dBm = 10·log10(P[mW])`, `dBm = 10·log10(${mw})`, `dBm = ${fmt(dbm)} dBm`] };
+    }
+    if (mode === "dbm2mw") {
+      const dbm = num(v.dbm);
+      if (!isNum(v.dbm)) return { error: "Enter power in dBm." };
+      const mw = Math.pow(10, dbm / 10);
+      return { result: [{ label: "Power", value: fmt(mw), unit: "mW" }], steps: [`P[mW] = 10^(dBm/10)`, `P = 10^(${dbm}/10)`, `P = ${fmt(mw)} mW`] };
+    }
+    const p1 = num(v.p1), p2 = num(v.p2);
+    if (!isNum(v.p1) || !isNum(v.p2)) return { error: "Enter both P1 and P2." };
+    if (p1 <= 0 || p2 <= 0) return { error: "Power values must be greater than 0." };
+    const db = 10 * Math.log10(p2 / p1);
+    return { result: [{ label: "Gain / Loss", value: fmt(db), unit: "dB" }], steps: [`dB = 10·log10(P2/P1)`, `dB = 10·log10(${p2}/${p1})`, `dB = ${fmt(db)} dB`] };
+  }
+},
+{
+  id: "sampling-theorem", name: "Sampling Theorem (Nyquist Rate)", category: "signals", icon: "wave",
+  tags: ["sampling","nyquist","aliasing"],
+  description: "Determines the minimum sampling rate required to avoid aliasing.",
+  formula: "fs ≥ 2 × fmax",
+  example: "An audio signal with fmax=20kHz needs fs ≥ 40kHz (CD audio uses 44.1kHz).",
+  fields: [
+    { key: "fmax", label: "Maximum Signal Frequency", unit: "Hz" },
+    { key: "fs", label: "Proposed Sampling Rate (optional)", unit: "Hz", optional: true },
+  ],
+  compute: (v) => {
+    const fmax = num(v.fmax);
+    if (!isNum(v.fmax)) return { error: "Enter maximum signal frequency." };
+    if (fmax <= 0) return { error: "Frequency must be greater than 0." };
+    const nyq = 2 * fmax;
+    const scaled = autoScale(nyq, "Hz");
+    const res = [{ label: "Minimum Sampling Rate (Nyquist Rate)", value: scaled.v, unit: scaled.u }];
+    const steps = [`fs(min) = 2 × fmax`, `fs(min) = 2 × ${fmax} Hz`, `fs(min) = ${fmt(nyq)} Hz`];
+    if (isNum(v.fs)) {
+      const fs = num(v.fs);
+      const ok = fs >= nyq;
+      res.push({ label: "Your Sampling Rate", value: ok ? "Sufficient ✓" : "Insufficient — aliasing risk ✗", unit: "" });
+      steps.push(`Check: fs (${fs} Hz) ${ok ? "≥" : "<"} fs(min) (${fmt(nyq)} Hz) → ${ok ? "OK" : "Aliasing will occur"}`);
+    }
+    return { result: res, steps };
+  }
+},
+{
+  id: "shannon-capacity", name: "Nyquist & Shannon Capacity", category: "signals", icon: "wave",
+  tags: ["channel capacity","shannon","nyquist","SNR"],
+  description: "Computes theoretical maximum data rate of a noisy channel (Shannon) and noiseless channel (Nyquist).",
+  formula: "Shannon: C = B·log2(1+S/N)   |   Nyquist: C = 2B·log2(M)",
+  example: "B=3kHz, SNR=30dB (=1000) → C=3000·log2(1001)≈29.9 kbps.",
+  fields: [
+    { key: "mode", label: "Formula", type: "select", default: "shannon", options: [
+      { value: "shannon", label: "Shannon (noisy channel)" },
+      { value: "nyquist", label: "Nyquist (noiseless channel)" },
+    ]},
+    { key: "B", label: "Bandwidth", unit: "Hz" },
+    { key: "snrDb", label: "SNR", unit: "dB", showIf: (v) => v.mode !== "nyquist" },
+    { key: "M", label: "Signal Levels (M)", unit: "", showIf: (v) => v.mode === "nyquist" },
+  ],
+  compute: (v) => {
+    const B = num(v.B);
+    if (!isNum(v.B)) return { error: "Enter channel bandwidth." };
+    if (B <= 0) return { error: "Bandwidth must be greater than 0." };
+    if ((v.mode || "shannon") === "shannon") {
+      if (!isNum(v.snrDb)) return { error: "Enter SNR in dB." };
+      const snrLinear = Math.pow(10, num(v.snrDb) / 10);
+      const C = B * Math.log2(1 + snrLinear);
+      const s = autoScale(C, "Hz");
+      return {
+        result: [{ label: "Channel Capacity (C)", value: s.v, unit: s.u.replace("Hz","bps") }],
+        steps: [
+          `SNR(linear) = 10^(SNR_dB/10) = 10^(${v.snrDb}/10) = ${fmt(snrLinear)}`,
+          `C = B·log2(1 + SNR)`,
+          `C = ${B} × log2(1 + ${fmt(snrLinear)})`,
+          `C = ${fmt(C)} bps`
+        ]
+      };
+    } else {
+      const M = num(v.M);
+      if (!isNum(v.M)) return { error: "Enter number of signal levels M." };
+      if (M <= 1) return { error: "M must be greater than 1." };
+      const C = 2 * B * Math.log2(M);
+      const s = autoScale(C, "Hz");
+      return {
+        result: [{ label: "Channel Capacity (C)", value: s.v, unit: s.u.replace("Hz","bps") }],
+        steps: [`C = 2B·log2(M)`, `C = 2×${B}×log2(${M})`, `C = ${fmt(C)} bps`]
+      };
+    }
+  }
+},
+{
+  id: "am-modulation-index", name: "AM Modulation Index", category: "analog-comm", icon: "radio",
+  tags: ["amplitude modulation","modulation index"],
+  description: "Computes the AM modulation index from envelope max/min voltages.",
+  formula: "m = (Vmax − Vmin) / (Vmax + Vmin)",
+  example: "Vmax=10V, Vmin=2V → m=(10−2)/(10+2)=0.667 (66.7%).",
+  fields: [
+    { key: "Vmax", label: "Envelope Maximum", unit: "V" },
+    { key: "Vmin", label: "Envelope Minimum", unit: "V" },
+  ],
+  compute: (v) => {
+    const Vmax = num(v.Vmax), Vmin = num(v.Vmin);
+    if (!isNum(v.Vmax) || !isNum(v.Vmin)) return { error: "Enter Vmax and Vmin." };
+    if (Vmax < Vmin) return { error: "Vmax must be ≥ Vmin." };
+    if (Vmax + Vmin === 0) return { error: "Vmax + Vmin cannot be 0." };
+    const m = (Vmax - Vmin) / (Vmax + Vmin);
+    const status = m > 1 ? "Over-modulated (distortion)" : m === 1 ? "100% modulation (critical)" : "Under-modulated (normal)";
+    return {
+      result: [
+        { label: "Modulation Index (m)", value: fmt(m), unit: "" },
+        { label: "Modulation Depth", value: fmt(m * 100), unit: "%" },
+      ],
+      steps: [`m = (Vmax − Vmin) / (Vmax + Vmin)`, `m = (${Vmax} − ${Vmin}) / (${Vmax} + ${Vmin})`, `m = ${fmt(m)}`],
+      note: status
+    };
+  }
+},
+{
+  id: "fm-carson-rule", name: "FM Modulation Index & Carson's Rule", category: "analog-comm", icon: "radio",
+  tags: ["frequency modulation","carson","bandwidth","deviation"],
+  description: "Computes FM modulation index and estimated transmission bandwidth using Carson's Rule.",
+  formula: "β = Δf / fm   |   BW ≈ 2(Δf + fm)",
+  example: "Δf=75kHz, fm=15kHz → β=5, BW=2(75+15)=180kHz.",
+  fields: [
+    { key: "df", label: "Frequency Deviation (Δf)", unit: "Hz" },
+    { key: "fm", label: "Modulating Frequency (fm)", unit: "Hz" },
+  ],
+  compute: (v) => {
+    const df = num(v.df), fm = num(v.fm);
+    if (!isNum(v.df) || !isNum(v.fm)) return { error: "Enter frequency deviation and modulating frequency." };
+    if (fm <= 0) return { error: "Modulating frequency must be greater than 0." };
+    if (df < 0) return { error: "Frequency deviation must be non-negative." };
+    const beta = df / fm;
+    const bw = 2 * (df + fm);
+    const s = autoScale(bw, "Hz");
+    return {
+      result: [
+        { label: "Modulation Index (β)", value: fmt(beta), unit: "" },
+        { label: "Carson Bandwidth", value: s.v, unit: s.u },
+      ],
+      steps: [
+        `β = Δf / fm = ${df} / ${fm} = ${fmt(beta)}`,
+        `BW ≈ 2(Δf + fm) = 2(${df} + ${fm})`,
+        `BW ≈ ${fmt(bw)} Hz`
+      ],
+      note: "Carson's Rule is an engineering approximation covering ~98% of FM signal power."
+    };
+  }
+},
+{
+  id: "wavelength", name: "Wavelength Calculator", category: "rf-antenna", icon: "antenna",
+  tags: ["wavelength","frequency","speed of light"],
+  description: "Computes electromagnetic wavelength from frequency (or vice versa).",
+  formula: "λ = c / f",
+  example: "f=2.4GHz (Wi-Fi) → λ = 3×10⁸ / 2.4×10⁹ ≈ 0.125 m (12.5 cm).",
+  fields: [
+    { key: "mode", label: "Solve for", type: "select", default: "lambda", options: [
+      { value: "lambda", label: "Wavelength (from frequency)" },
+      { value: "freq", label: "Frequency (from wavelength)" },
+    ]},
+    { key: "f", label: "Frequency", unit: "Hz", showIf: (v) => v.mode !== "freq" },
+    { key: "lambda", label: "Wavelength", unit: "m", showIf: (v) => v.mode === "freq" },
+  ],
+  compute: (v) => {
+    const c = 299792458;
+    if ((v.mode || "lambda") !== "freq") {
+      const f = num(v.f);
+      if (!isNum(v.f)) return { error: "Enter frequency." };
+      if (f <= 0) return { error: "Frequency must be greater than 0." };
+      const lambda = c / f;
+      const s = autoScale(lambda, "m");
+      return { result: [{ label: "Wavelength (λ)", value: s.v, unit: s.u }], steps: [`λ = c / f`, `λ = 3×10⁸ / ${f}`, `λ = ${fmt(lambda)} m`] };
+    } else {
+      const l = num(v.lambda);
+      if (!isNum(v.lambda)) return { error: "Enter wavelength." };
+      if (l <= 0) return { error: "Wavelength must be greater than 0." };
+      const f = c / l;
+      const s = autoScale(f, "Hz");
+      return { result: [{ label: "Frequency (f)", value: s.v, unit: s.u }], steps: [`f = c / λ`, `f = 3×10⁸ / ${l}`, `f = ${fmt(f)} Hz`] };
+    }
+  }
+},
+{
+  id: "antenna-length", name: "Quarter / Half-Wave Antenna Length", category: "rf-antenna", icon: "antenna",
+  tags: ["antenna","monopole","dipole","velocity factor"],
+  description: "Computes physical antenna element length for quarter-wave or half-wave designs.",
+  formula: "L(λ/4) = 0.25 × (c/f) × k   |   L(λ/2) = 0.5 × (c/f) × k",
+  example: "f=100MHz (FM), k=0.95 → λ/4 ≈ 0.712 m; λ/2 ≈ 1.425 m.",
+  fields: [
+    { key: "f", label: "Frequency", unit: "Hz" },
+    { key: "k", label: "Velocity Factor (k)", unit: "", placeholder: "0.95 (typical wire ≈0.95–0.98)" },
+  ],
+  compute: (v) => {
+    const c = 299792458;
+    const f = num(v.f);
+    const k = isNum(v.k) ? num(v.k) : 0.95;
+    if (!isNum(v.f)) return { error: "Enter frequency." };
+    if (f <= 0) return { error: "Frequency must be greater than 0." };
+    if (k <= 0 || k > 1.05) return { error: "Velocity factor should typically be between 0 and 1." };
+    const lambda = c / f;
+    const q = 0.25 * lambda * k;
+    const h = 0.5 * lambda * k;
+    const sq = autoScale(q, "m"), sh = autoScale(h, "m");
+    return {
+      result: [
+        { label: "Quarter-Wave Length (λ/4)", value: sq.v, unit: sq.u },
+        { label: "Half-Wave Length (λ/2)", value: sh.v, unit: sh.u },
+      ],
+      steps: [
+        `λ = c/f = ${fmt(lambda)} m`,
+        `L(λ/4) = 0.25 × λ × k = 0.25 × ${fmt(lambda)} × ${k} = ${fmt(q)} m`,
+        `L(λ/2) = 0.5 × λ × k = ${fmt(h)} m`
+      ],
+      note: "k (velocity factor) accounts for wire thickness/insulation and is an estimate; ~0.95 for thin wire monopoles."
+    };
+  }
+},
+{
+  id: "free-space-path-loss", name: "Free-Space Path Loss (FSPL)", category: "rf-antenna", icon: "antenna",
+  tags: ["FSPL","path loss","RF link"],
+  description: "Computes signal attenuation over distance in free space.",
+  formula: "FSPL(dB) = 20·log10(d_km) + 20·log10(f_MHz) + 32.44",
+  example: "d=10km, f=2400MHz → FSPL≈20log10(10)+20log10(2400)+32.44≈100.6dB.",
+  fields: [
+    { key: "d", label: "Distance", unit: "km" },
+    { key: "f", label: "Frequency", unit: "MHz" },
+  ],
+  compute: (v) => {
+    const d = num(v.d), f = num(v.f);
+    if (!isNum(v.d) || !isNum(v.f)) return { error: "Enter distance and frequency." };
+    if (d <= 0 || f <= 0) return { error: "Distance and frequency must be greater than 0." };
+    const fspl = 20 * Math.log10(d) + 20 * Math.log10(f) + 32.44;
+    return {
+      result: [{ label: "Free-Space Path Loss", value: fmt(fspl), unit: "dB" }],
+      steps: [
+        `FSPL = 20·log10(d_km) + 20·log10(f_MHz) + 32.44`,
+        `FSPL = 20·log10(${d}) + 20·log10(${f}) + 32.44`,
+        `FSPL = ${fmt(fspl)} dB`
+      ],
+      note: "Assumes ideal free-space (line-of-sight, no obstructions/atmospheric loss)."
+    };
+  }
+},
+{
+  id: "link-budget", name: "RF Link Budget", category: "rf-antenna", icon: "antenna",
+  tags: ["link budget","received power","EIRP"],
+  description: "Estimates received signal power for an RF link given transmitter, antenna gains, and losses.",
+  formula: "Prx(dBm) = Ptx + Gtx + Grx − FSPL − Losses",
+  example: "Ptx=20dBm, Gtx=10dBi, Grx=5dBi, FSPL=100dB, Losses=3dB → Prx=−68dBm.",
+  fields: [
+    { key: "Ptx", label: "Transmit Power", unit: "dBm" },
+    { key: "Gtx", label: "Transmit Antenna Gain", unit: "dBi" },
+    { key: "Grx", label: "Receive Antenna Gain", unit: "dBi" },
+    { key: "fspl", label: "Path Loss (FSPL)", unit: "dB" },
+    { key: "losses", label: "Other Losses (cable/connector)", unit: "dB", optional: true },
+  ],
+  compute: (v) => {
+    const Ptx = num(v.Ptx), Gtx = num(v.Gtx), Grx = num(v.Grx), fspl = num(v.fspl);
+    const losses = isNum(v.losses) ? num(v.losses) : 0;
+    if (!isNum(v.Ptx) || !isNum(v.Gtx) || !isNum(v.Grx) || !isNum(v.fspl)) return { error: "Enter transmit power, antenna gains, and path loss." };
+    const prx = Ptx + Gtx + Grx - fspl - losses;
+    return {
+      result: [{ label: "Received Power (Prx)", value: fmt(prx), unit: "dBm" }],
+      steps: [
+        `Prx = Ptx + Gtx + Grx − FSPL − Losses`,
+        `Prx = ${Ptx} + ${Gtx} + ${Grx} − ${fspl} − ${losses}`,
+        `Prx = ${fmt(prx)} dBm`
+      ],
+      note: "Simplified link budget; does not include fading margin, rain attenuation, or receiver noise figure."
+    };
+  }
+},
+{
+  id: "vswr", name: "VSWR / Reflection Coefficient", category: "rf-antenna", icon: "antenna",
+  tags: ["VSWR","reflection coefficient","impedance matching"],
+  description: "Computes reflection coefficient and Voltage Standing Wave Ratio from load and characteristic impedance.",
+  formula: "Γ = (ZL − Z0) / (ZL + Z0)   |   VSWR = (1+|Γ|) / (1−|Γ|)",
+  example: "Z0=50Ω, ZL=75Ω → Γ=0.2, VSWR=1.5:1.",
+  fields: [
+    { key: "Z0", label: "Characteristic Impedance (Z0)", unit: "Ω" },
+    { key: "ZL", label: "Load Impedance (ZL)", unit: "Ω" },
+  ],
+  compute: (v) => {
+    const Z0 = num(v.Z0), ZL = num(v.ZL);
+    if (!isNum(v.Z0) || !isNum(v.ZL)) return { error: "Enter Z0 and ZL." };
+    if (Z0 <= 0 || ZL < 0) return { error: "Impedance values must be positive." };
+    if (Z0 + ZL === 0) return { error: "Z0 + ZL cannot be 0." };
+    const gamma = (ZL - Z0) / (ZL + Z0);
+    const absG = Math.abs(gamma);
+    if (absG >= 1) return { error: "Reflection coefficient magnitude ≥1 — check impedance values." };
+    const vswr = (1 + absG) / (1 - absG);
+    const returnLoss = -20 * Math.log10(absG || 1e-12);
+    return {
+      result: [
+        { label: "Reflection Coefficient (Γ)", value: fmt(gamma), unit: "" },
+        { label: "VSWR", value: fmt(vswr) + ":1", unit: "" },
+        { label: "Return Loss", value: absG > 0 ? fmt(returnLoss) : "∞ (est.)", unit: "dB" },
+      ],
+      steps: [
+        `Γ = (ZL − Z0) / (ZL + Z0) = (${ZL} − ${Z0}) / (${ZL} + ${Z0}) = ${fmt(gamma)}`,
+        `VSWR = (1+|Γ|)/(1−|Γ|) = ${fmt(vswr)}`
+      ]
+    };
+  }
+},
+{
+  id: "adc-resolution", name: "ADC Resolution", category: "embedded", icon: "chip",
+  tags: ["ADC","resolution","quantization","bits"],
+  description: "Computes the smallest detectable voltage step (resolution) of an ADC.",
+  formula: "Resolution = Vref / 2ⁿ",
+  example: "Vref=5V, n=10 bits → resolution = 5/1024 ≈ 4.88 mV per step.",
+  fields: [
+    { key: "Vref", label: "Reference Voltage", unit: "V" },
+    { key: "bits", label: "ADC Resolution (bits)", unit: "bit" },
+  ],
+  compute: (v) => {
+    const Vref = num(v.Vref), bits = num(v.bits);
+    if (!isNum(v.Vref) || !isNum(v.bits)) return { error: "Enter reference voltage and bit depth." };
+    if (Vref <= 0) return { error: "Reference voltage must be greater than 0." };
+    if (bits <= 0 || bits > 32 || !Number.isInteger(bits)) return { error: "Bits must be a whole number between 1 and 32." };
+    const levels = Math.pow(2, bits);
+    const step = Vref / levels;
+    return {
+      result: [
+        { label: "Quantization Step (LSB)", value: fmt(step * 1000), unit: "mV" },
+        { label: "Total Levels", value: levels.toLocaleString(), unit: "" },
+      ],
+      steps: [`Levels = 2ⁿ = 2^${bits} = ${levels}`, `Resolution = Vref / 2ⁿ = ${Vref} / ${levels}`, `Resolution = ${fmt(step)} V`]
+    };
+  }
+},
+{
+  id: "pwm-duty-cycle", name: "PWM Duty Cycle", category: "embedded", icon: "chip",
+  tags: ["PWM","duty cycle","pulse width"],
+  description: "Computes PWM duty cycle percentage and average output voltage.",
+  formula: "D(%) = (Ton / T) × 100",
+  example: "Ton=3ms, T=10ms → D=30%. With Vsupply=5V, avg output=1.5V.",
+  fields: [
+    { key: "ton", label: "Pulse ON Time (Ton)", unit: "ms" },
+    { key: "T", label: "Period (T)", unit: "ms" },
+    { key: "Vs", label: "Supply Voltage (optional)", unit: "V", optional: true },
+  ],
+  compute: (v) => {
+    const ton = num(v.ton), T = num(v.T);
+    if (!isNum(v.ton) || !isNum(v.T)) return { error: "Enter Ton and period T." };
+    if (T <= 0) return { error: "Period must be greater than 0." };
+    if (ton < 0 || ton > T) return { error: "Ton must be between 0 and T." };
+    const duty = (ton / T) * 100;
+    const res = [
+      { label: "Duty Cycle", value: fmt(duty), unit: "%" },
+      { label: "Frequency", value: fmt(1000 / T), unit: "Hz" },
+    ];
+    const steps = [`D = (Ton / T) × 100`, `D = (${ton} / ${T}) × 100`, `D = ${fmt(duty)} %`];
+    if (isNum(v.Vs)) {
+      const avg = num(v.Vs) * duty / 100;
+      res.push({ label: "Average Output Voltage", value: fmt(avg), unit: "V" });
+      steps.push(`Vavg = Vs × D = ${v.Vs} × ${fmt(duty/100)} = ${fmt(avg)} V`);
+    }
+    return { result: res, steps };
+  }
+},
+{
+  id: "measurement-error", name: "Measurement Error", category: "measurements", icon: "gauge",
+  tags: ["error","accuracy","percent error"],
+  description: "Computes absolute and percentage error between a true (reference) value and a measured value.",
+  formula: "Error = |True − Measured|   |   %Error = (Error / True) × 100",
+  example: "True=100V, Measured=97V → Error=3V, %Error=3%.",
+  fields: [
+    { key: "trueVal", label: "True / Reference Value", unit: "" },
+    { key: "measured", label: "Measured Value", unit: "" },
+  ],
+  compute: (v) => {
+    const t = num(v.trueVal), m = num(v.measured);
+    if (!isNum(v.trueVal) || !isNum(v.measured)) return { error: "Enter both true and measured values." };
+    if (t === 0) return { error: "True value cannot be 0 (division by zero in % error)." };
+    const err = Math.abs(t - m);
+    const pct = (err / Math.abs(t)) * 100;
+    const signedErr = m - t;
+    return {
+      result: [
+        { label: "Absolute Error", value: fmt(err), unit: "" },
+        { label: "Percentage Error", value: fmt(pct), unit: "%" },
+        { label: "Signed Error (Measured − True)", value: fmt(signedErr), unit: "" },
+      ],
+      steps: [
+        `Absolute Error = |True − Measured| = |${t} − ${m}| = ${fmt(err)}`,
+        `% Error = (Error / |True|) × 100 = (${fmt(err)}/${Math.abs(t)}) × 100 = ${fmt(pct)}%`
+      ]
+    };
+  }
+},
+{
+  id: "unit-converter", name: "Engineering Unit Converter", category: "units", icon: "ruler",
+  tags: ["units","conversion","SI prefixes"],
+  description: "Converts between common engineering units used across ECE coursework.",
+  formula: "value_target = value_source × (factor_source / factor_target)",
+  example: "2.5 MHz → 2,500,000 Hz.",
+  fields: [
+    { key: "category", label: "Quantity", type: "select", default: "freq", options: [
+      { value: "freq", label: "Frequency" },
+      { value: "power", label: "Power" },
+      { value: "length", label: "Length" },
+      { value: "resistance", label: "Resistance" },
+      { value: "voltage", label: "Voltage" },
+      { value: "capacitance", label: "Capacitance" },
+      { value: "inductance", label: "Inductance" },
+      { value: "time", label: "Time" },
+    ]},
+    { key: "value", label: "Value", unit: "" },
+    { key: "from", label: "From Unit", type: "unitSelect" },
+    { key: "to", label: "To Unit", type: "unitSelect" },
+  ],
+  units: {
+    freq: { Hz: 1, kHz: 1e3, MHz: 1e6, GHz: 1e9 },
+    power: { W: 1, mW: 1e-3, kW: 1e3, dBm: "special" },
+    length: { m: 1, cm: 1e-2, mm: 1e-3, km: 1e3, in: 0.0254, ft: 0.3048 },
+    resistance: { "Ω": 1, "kΩ": 1e3, "MΩ": 1e6, "mΩ": 1e-3 },
+    voltage: { V: 1, mV: 1e-3, kV: 1e3, "µV": 1e-6 },
+    capacitance: { F: 1, mF: 1e-3, "µF": 1e-6, nF: 1e-9, pF: 1e-12 },
+    inductance: { H: 1, mH: 1e-3, "µH": 1e-6 },
+    time: { s: 1, ms: 1e-3, "µs": 1e-6, ns: 1e-9, min: 60, hr: 3600 },
+  },
+  compute: (v) => {
+    const cat = v.category || "freq";
+    const units = CALCULATORS.find(c => c.id === "unit-converter").units[cat];
+    const keys = Object.keys(units);
+    const from = v.from || keys[0];
+    const to = v.to || keys[1] || keys[0];
+    const val = num(v.value);
+    if (!isNum(v.value)) return { error: "Enter a value to convert." };
+    if (cat === "power" && (from === "dBm" || to === "dBm")) {
+      let mw;
+      if (from === "dBm") mw = Math.pow(10, val / 10);
+      else mw = val * (units[from]) * 1000;
+      let out;
+      if (to === "dBm") out = 10 * Math.log10(mw);
+      else out = (mw / 1000) / units[to];
+      return {
+        result: [{ label: "Converted Value", value: fmt(out), unit: to }],
+        steps: [`Converted via mW as common base.`, `Result = ${fmt(out)} ${to}`],
+        note: "dBm conversions use P(mW)=10^(dBm/10) as the reference relation."
+      };
+    }
+    const base = val * units[from];
+    const out = base / units[to];
+    return {
+      result: [{ label: "Converted Value", value: fmt(out), unit: to }],
+      steps: [`${val} ${from} × (${units[from]} / ${units[to]}) `, `= ${fmt(out)} ${to}`]
+    };
+  }
+},
+];
+
+/* ---------------------------------------------------------
+   LOCAL STORAGE HOOKS
+--------------------------------------------------------- */
+function useLocalStorage(key, initial) {
+  const [state, setState] = useState(() => {
+    try {
+      const item = window.localStorage.getItem(key);
+      return item ? JSON.parse(item) : initial;
+    } catch { return initial; }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem(key, JSON.stringify(state)); } catch {}
+  }, [key, state]);
+  return [state, setState];
+}
+
+/* ---------------------------------------------------------
+   SMALL UI PRIMITIVES
+--------------------------------------------------------- */
+const Badge = ({ children, className = "" }) => (
+  <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium tracking-wide ${className}`}>{children}</span>
+);
+
+const CategoryPill = ({ icon, name, active, onClick, count }) => (
+  <button onClick={onClick}
+    className={`flex items-center gap-2 whitespace-nowrap px-3 py-2 rounded-lg border text-sm transition-colors
+      ${active
+        ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-300"
+        : "bg-zinc-900/60 border-zinc-800 text-zinc-300 hover:border-zinc-700 hover:bg-zinc-900"}`}>
+    <Icon path={ICONS[icon]} className="w-4 h-4" />
+    <span>{name}</span>
+    {count !== undefined && <span className="text-[11px] text-zinc-500">{count}</span>}
+  </button>
+);
+
+function CalcCard({ calc, isFav, onToggleFav, onOpen }) {
+  return (
+    <div onClick={() => onOpen(calc.id)}
+      className="group relative cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/50 hover:bg-zinc-900 hover:border-zinc-700 p-4 transition-all fade-in">
+      <div className="flex items-start justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-lg bg-gradient-to-br from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/20">
+            <Icon path={ICONS[calc.icon]} className="w-4 h-4" />
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-zinc-100 leading-tight">{calc.name}</h3>
+            <p className="text-[11px] text-zinc-500 mt-0.5">{catName(calc.category)}</p>
+          </div>
+        </div>
+        <button onClick={(e) => { e.stopPropagation(); onToggleFav(calc.id); }}
+          className="p-1 rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-amber-400 transition-colors">
+          <Icon path={ICONS.star} className="w-4 h-4" strokeWidth={isFav ? 0 : 1.8}
+            style={isFav ? { fill: "#fbbf24", stroke: "#fbbf24" } : {}} />
+        </button>
+      </div>
+      <p className="text-xs text-zinc-400 mt-2.5 leading-relaxed line-clamp-2">{calc.description}</p>
+      <div className="mt-3 flex items-center text-[11px] text-cyan-400/80 font-medium">
+        Open calculator <Icon path={ICONS.arrowRight} className="w-3.5 h-3.5 ml-1 group-hover:translate-x-0.5 transition-transform" />
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------
+   FIELD INPUT RENDERER
+--------------------------------------------------------- */
+function FieldInput({ field, calc, values, setValues }) {
+  if (field.showIf && !field.showIf(values)) return null;
+
+  if (field.type === "select") {
+    return (
+      <div>
+        <label className="block text-xs font-medium text-zinc-400 mb-1.5">{field.label}</label>
+        <select
+          value={values[field.key] ?? field.default ?? ""}
+          onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+          className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/50">
+          {field.options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+        </select>
+      </div>
+    );
+  }
+
+  if (field.type === "unitSelect") {
+    const cat = values.category || "freq";
+    const units = calc.units[cat];
+    const keys = Object.keys(units);
+    return (
+      <div>
+        <label className="block text-xs font-medium text-zinc-400 mb-1.5">{field.label}</label>
+        <select
+          value={values[field.key] ?? keys[0]}
+          onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+          className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-100 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/50">
+          {keys.map(k => <option key={k} value={k}>{k}</option>)}
+        </select>
+      </div>
+    );
+  }
+
+  if (field.type === "text") {
+    return (
+      <div>
+        <label className="block text-xs font-medium text-zinc-400 mb-1.5">{field.label}</label>
+        <input type="text" value={values[field.key] ?? ""} placeholder={field.placeholder || ""}
+          onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+          className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/50" />
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <label className="block text-xs font-medium text-zinc-400 mb-1.5 flex items-center justify-between">
+        <span>{field.label}{field.optional && <span className="text-zinc-600"> (optional)</span>}</span>
+        {field.unit && <span className="text-zinc-600 font-normal">{field.unit}</span>}
+      </label>
+      <input type="number" inputMode="decimal" step="any" value={values[field.key] ?? ""} placeholder={field.placeholder || "0"}
+        onChange={(e) => setValues(prev => ({ ...prev, [field.key]: e.target.value }))}
+        className="num-input w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/50" />
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------
+   CALCULATOR DETAIL VIEW
+--------------------------------------------------------- */
+function CalculatorView({ calc, isFav, onToggleFav, onBack }) {
+  const initial = {};
+  calc.fields.forEach(f => { if (f.default !== undefined) initial[f.key] = f.default; });
+  const [values, setValues] = useState(initial);
+  const [copied, setCopied] = useState(false);
+  const output = useMemo(() => {
+    try { return calc.compute(values); } catch (e) { return { error: "Could not compute — check inputs." }; }
+  }, [values, calc]);
+
+  const handleReset = () => setValues(initial);
+
+  const handleCopy = () => {
+    if (!output.result) return;
+    const text = output.result.map(r => `${r.label}: ${r.value} ${r.unit}`).join("\n");
+    navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto fade-in">
+      <button onClick={onBack} className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200 mb-5 transition-colors">
+        <Icon path={ICONS.arrowRight} className="w-4 h-4 rotate-180" /> Back to dashboard
+      </button>
+
+      <div className="flex items-start justify-between gap-4 mb-6">
+        <div className="flex items-center gap-3">
+          <div className="p-2.5 rounded-xl bg-gradient-to-br from-cyan-500/15 to-blue-500/10 text-cyan-300 border border-cyan-500/20">
+            <Icon path={ICONS[calc.icon]} className="w-6 h-6" />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-zinc-50">{calc.name}</h1>
+            <Badge className="bg-zinc-800 text-zinc-400 mt-1">{catName(calc.category)}</Badge>
+          </div>
+        </div>
+        <button onClick={() => onToggleFav(calc.id)}
+          className={`p-2.5 rounded-lg border transition-colors ${isFav ? "border-amber-500/40 bg-amber-500/10 text-amber-400" : "border-zinc-800 text-zinc-500 hover:text-amber-400 hover:border-amber-500/30"}`}>
+          <Icon path={ICONS.star} className="w-5 h-5" strokeWidth={isFav ? 0 : 1.8} style={isFav ? { fill: "#fbbf24" } : {}} />
+        </button>
+      </div>
+
+      <p className="text-sm text-zinc-400 mb-6 leading-relaxed max-w-2xl">{calc.description}</p>
+
+      <div className="grid lg:grid-cols-5 gap-6">
+        {/* Inputs */}
+        <div className="lg:col-span-2 space-y-4">
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+            <h2 className="text-sm font-semibold text-zinc-200 mb-4">Inputs</h2>
+            <div className="space-y-4">
+              {calc.fields.map(f => <FieldInput key={f.key} field={f} calc={calc} values={values} setValues={setValues} />)}
+            </div>
+            <div className="flex gap-2 mt-5">
+              <button onClick={handleReset}
+                className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors">
+                <Icon path={ICONS.refresh} className="w-3.5 h-3.5" /> Reset
+              </button>
+              <button onClick={handleCopy} disabled={!output.result}
+                className="flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                <Icon path={copied ? ICONS.check : ICONS.copy} className="w-3.5 h-3.5" /> {copied ? "Copied" : "Copy result"}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+            <h2 className="text-sm font-semibold text-zinc-200 mb-2">Formula</h2>
+            <code className="block text-sm text-cyan-300 bg-black/30 rounded-lg px-3 py-2.5 border border-zinc-800/80">{calc.formula}</code>
+          </div>
+        </div>
+
+        {/* Results */}
+        <div className="lg:col-span-3 space-y-4">
+          <div className="rounded-xl border border-zinc-800 bg-gradient-to-b from-zinc-900/70 to-zinc-900/30 p-6">
+            <h2 className="text-sm font-semibold text-zinc-200 mb-4">Result</h2>
+            {output.error ? (
+              <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm text-amber-300">
+                {output.error}
+              </div>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {output.result.map((r, i) => (
+                  <div key={i} className={`rounded-xl border p-4 ${i === 0 ? "border-cyan-500/30 bg-cyan-500/5" : "border-zinc-800 bg-zinc-900/60"}`}>
+                    <p className="text-[11px] uppercase tracking-wide text-zinc-500 mb-1">{r.label}</p>
+                    <p className={`font-bold ${i === 0 ? "text-2xl sm:text-3xl text-cyan-300" : "text-xl text-zinc-100"}`}>
+                      {r.value} <span className="text-sm font-medium text-zinc-500">{r.unit}</span>
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {output.note && !output.error && (
+              <p className="mt-4 text-xs text-zinc-500 flex items-start gap-1.5">
+                <span className="text-amber-400/80">ⓘ</span> {output.note}
+              </p>
+            )}
+          </div>
+
+          {!output.error && output.steps && (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+              <h2 className="text-sm font-semibold text-zinc-200 mb-3">Step-by-Step Calculation</h2>
+              <ol className="space-y-2">
+                {output.steps.map((s, i) => (
+                  <li key={i} className="flex gap-3 text-sm text-zinc-300">
+                    <span className="text-cyan-400/70 font-mono text-xs mt-0.5">{i + 1}.</span>
+                    <span className="font-mono text-[13px] text-zinc-300">{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
+          <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5">
+            <h2 className="text-sm font-semibold text-zinc-200 mb-2">Worked Example</h2>
+            <p className="text-sm text-zinc-400 leading-relaxed">{calc.example}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------
+   HOME / DASHBOARD VIEW
+--------------------------------------------------------- */
+function Dashboard({ query, setQuery, activeCategory, setActiveCategory, favorites, recents, toggleFav, onOpen }) {
+  const filtered = useMemo(() => {
+    let list = CALCULATORS;
+    if (activeCategory) list = list.filter(c => c.category === activeCategory);
+    if (query.trim()) {
+      const q = query.toLowerCase();
+      list = list.filter(c =>
+        c.name.toLowerCase().includes(q) ||
+        c.description.toLowerCase().includes(q) ||
+        c.tags.some(t => t.toLowerCase().includes(q)) ||
+        catName(c.category).toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [query, activeCategory]);
+
+  const popularIds = ["ohms-law","voltage-divider","decibel-dbm","wavelength","free-space-path-loss","adc-resolution"];
+  const popular = popularIds.map(id => CALCULATORS.find(c => c.id === id)).filter(Boolean);
+  const favCalcs = favorites.map(id => CALCULATORS.find(c => c.id === id)).filter(Boolean);
+  const recentCalcs = recents.map(id => CALCULATORS.find(c => c.id === id)).filter(Boolean);
+
+  return (
+    <div className="max-w-6xl mx-auto fade-in">
+      {/* Hero */}
+      <div className="mb-8">
+        <h1 className="text-2xl sm:text-3xl font-bold text-zinc-50 tracking-tight">ETC Engineering Calculator</h1>
+        <p className="text-zinc-500 text-sm mt-1.5">Essential engineering calculations, simplified.</p>
+      </div>
+
+      {/* Search */}
+      <div className="relative mb-6">
+        <Icon path={ICONS.search} className="w-4.5 h-4.5 absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search calculators — e.g. VSWR, Ohm's Law, dBm, sampling..."
+          className="w-full bg-zinc-900/70 border border-zinc-800 rounded-xl pl-11 pr-4 py-3.5 text-sm text-zinc-100 placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-cyan-500/40 focus:border-cyan-500/50"
+        />
+      </div>
+
+      {/* Category pills */}
+      <div className="flex gap-2 overflow-x-auto pb-2 mb-8 -mx-1 px-1">
+        <CategoryPill icon="chip" name="All" active={!activeCategory} onClick={() => setActiveCategory(null)} count={CALCULATORS.length} />
+        {CATEGORIES.map(c => (
+          <CategoryPill key={c.id} icon={c.icon} name={c.name} active={activeCategory === c.id}
+            onClick={() => setActiveCategory(activeCategory === c.id ? null : c.id)}
+            count={CALCULATORS.filter(x => x.category === c.id).length} />
+        ))}
+      </div>
+
+      {(query || activeCategory) ? (
+        <section className="mb-10">
+          <h2 className="text-sm font-semibold text-zinc-300 mb-3">
+            {filtered.length} result{filtered.length !== 1 ? "s" : ""}
+          </h2>
+          {filtered.length === 0 ? (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-500">
+              No calculators match your search. Try a different term or clear the filter.
+            </div>
+          ) : (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filtered.map(c => <CalcCard key={c.id} calc={c} isFav={favorites.includes(c.id)} onToggleFav={toggleFav} onOpen={onOpen} />)}
+            </div>
+          )}
+        </section>
+      ) : (
+        <>
+          {favCalcs.length > 0 && (
+            <section className="mb-10">
+              <div className="flex items-center gap-2 mb-3">
+                <Icon path={ICONS.starFill} className="w-4 h-4 text-amber-400" strokeWidth={0} style={{fill:"#fbbf24"}} />
+                <h2 className="text-sm font-semibold text-zinc-300">Favorites</h2>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {favCalcs.map(c => <CalcCard key={c.id} calc={c} isFav={true} onToggleFav={toggleFav} onOpen={onOpen} />)}
+              </div>
+            </section>
+          )}
+
+          {recentCalcs.length > 0 && (
+            <section className="mb-10">
+              <div className="flex items-center gap-2 mb-3">
+                <Icon path={ICONS.clock} className="w-4 h-4 text-zinc-400" />
+                <h2 className="text-sm font-semibold text-zinc-300">Recently Used</h2>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {recentCalcs.map(c => <CalcCard key={c.id} calc={c} isFav={favorites.includes(c.id)} onToggleFav={toggleFav} onOpen={onOpen} />)}
+              </div>
+            </section>
+          )}
+
+          <section className="mb-10">
+            <div className="flex items-center gap-2 mb-3">
+              <Icon path={ICONS.bolt} className="w-4 h-4 text-cyan-400" />
+              <h2 className="text-sm font-semibold text-zinc-300">Popular Calculators</h2>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {popular.map(c => <CalcCard key={c.id} calc={c} isFav={favorites.includes(c.id)} onToggleFav={toggleFav} onOpen={onOpen} />)}
+            </div>
+          </section>
+
+          <section>
+            <h2 className="text-sm font-semibold text-zinc-300 mb-3">Browse by Category</h2>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {CATEGORIES.map(cat => {
+                const count = CALCULATORS.filter(c => c.category === cat.id).length;
+                return (
+                  <button key={cat.id} onClick={() => setActiveCategory(cat.id)}
+                    className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900/40 hover:bg-zinc-900 hover:border-zinc-700 p-4 text-left transition-colors">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2 rounded-lg bg-zinc-800/70 text-zinc-300"><Icon path={ICONS[cat.icon]} className="w-4 h-4" /></div>
+                      <span className="text-sm font-medium text-zinc-200">{cat.name}</span>
+                    </div>
+                    <span className="text-xs text-zinc-500">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------
+   ROOT APP
+--------------------------------------------------------- */
+function App() {
+  const [dark, setDark] = useLocalStorage("etc-dark", true);
+  const [favorites, setFavorites] = useLocalStorage("etc-favorites", []);
+  const [recents, setRecents] = useLocalStorage("etc-recents", []);
+  const [route, setRoute] = useState(() => {
+    const h = window.location.hash.replace("#/tools/", "");
+    return h || null;
+  });
+  const [query, setQuery] = useState("");
+  const [activeCategory, setActiveCategory] = useState(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  useEffect(() => {
+    const onHash = () => {
+      const h = window.location.hash.replace("#/tools/", "");
+      setRoute(h || null);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  const openCalc = useCallback((id) => {
+    window.location.hash = `/tools/${id}`;
+    setRoute(id);
+    setRecents(prev => {
+      const next = [id, ...prev.filter(x => x !== id)];
+      return next.slice(0, 6);
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [setRecents]);
+
+  const goHome = useCallback(() => {
+    window.location.hash = "";
+    setRoute(null);
+    window.scrollTo({ top: 0 });
+  }, []);
+
+  const toggleFav = useCallback((id) => {
+    setFavorites(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  }, [setFavorites]);
+
+  const activeCalc = CALCULATORS.find(c => c.id === route);
+
+  return (
+    <div className={dark ? "dark" : ""}>
+      <div className="min-h-screen bg-zinc-950 text-zinc-100 selection:bg-cyan-500/30">
+        {/* Header */}
+        <header className="sticky top-0 z-40 backdrop-blur-md bg-zinc-950/80 border-b border-zinc-800/80">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+            <button onClick={goHome} className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20">
+                <Icon path={ICONS.bolt} className="w-4.5 h-4.5 text-white" strokeWidth={2.2} />
+              </div>
+              <div className="text-left">
+                <p className="text-sm font-bold leading-none tracking-tight">ETC CALC</p>
+                <p className="text-[10px] text-zinc-500 leading-none mt-0.5 hidden sm:block">Engineering Calculator</p>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button onClick={goHome}
+                className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-zinc-100 px-3 py-2 rounded-lg hover:bg-zinc-900 transition-colors">
+                <Icon path={ICONS.home} className="w-4 h-4" /> Dashboard
+              </button>
+              <button onClick={() => setDark(d => !d)}
+                className="p-2.5 rounded-lg border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:border-zinc-700 transition-colors">
+                <Icon path={dark ? ICONS.sun : ICONS.moon} className="w-4 h-4" />
+              </button>
+              <button onClick={() => setMobileNavOpen(v => !v)}
+                className="sm:hidden p-2.5 rounded-lg border border-zinc-800 text-zinc-400">
+                <Icon path={mobileNavOpen ? ICONS.x : ICONS.menu} className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          {mobileNavOpen && (
+            <div className="sm:hidden border-t border-zinc-800 px-4 py-3">
+              <button onClick={() => { goHome(); setMobileNavOpen(false); }}
+                className="flex items-center gap-2 text-sm text-zinc-300 py-2">
+                <Icon path={ICONS.home} className="w-4 h-4" /> Dashboard
+              </button>
+            </div>
+          )}
+        </header>
+
+        <main className="px-4 sm:px-6 py-8">
+          {activeCalc ? (
+            <CalculatorView calc={activeCalc} isFav={favorites.includes(activeCalc.id)} onToggleFav={toggleFav} onBack={goHome} />
+          ) : route ? (
+            <div className="max-w-xl mx-auto text-center py-24">
+              <p className="text-zinc-400">Calculator not found.</p>
+              <button onClick={goHome} className="mt-4 text-cyan-400 text-sm font-medium">← Back to dashboard</button>
+            </div>
+          ) : (
+            <Dashboard query={query} setQuery={setQuery} activeCategory={activeCategory} setActiveCategory={setActiveCategory}
+              favorites={favorites} recents={recents} toggleFav={toggleFav} onOpen={openCalc} />
+          )}
+        </main>
+
+        <footer className="border-t border-zinc-800/80 mt-16">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <p className="text-xs text-zinc-600">ETC Engineering Calculator — for educational use. Verify critical designs against IEEE/IS standards.</p>
+            <p className="text-xs text-zinc-600">{CALCULATORS.length} calculators · {CATEGORIES.length} categories</p>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
